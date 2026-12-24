@@ -39,6 +39,7 @@ function render() {
   if (!currentGame) return;
   $('homePanel').hidden = true;
   $('gamePanel').hidden = false;
+  $('historyPanel').hidden = true;
   $('gameTitle').textContent = currentGame.name || 'Rummy game';
   $('displayCode').textContent = currentCode;
   $('rolePill').textContent = isHost ? 'Host · can edit' : 'Viewer · live';
@@ -136,7 +137,7 @@ $('leaveButton').addEventListener('click', () => {
   if (unsubscribe) { gameRef.off('value', unsubscribe); unsubscribe = null; }
   currentGame = null; currentCode = null; isHost = false;
   const url = new URL(location.href); url.searchParams.delete('game'); history.replaceState({}, '', url);
-  $('gamePanel').hidden = true; $('homePanel').hidden = false; loadSavedHistory(); notify('Scoreboard closed.');
+  $('gamePanel').hidden = true; $('homePanel').hidden = false; $('historyPanel').hidden = false; loadSavedHistory(); notify('Scoreboard closed.');
 });
 $('shareButton').addEventListener('click', async () => {
   const url = new URL(location.href); url.searchParams.set('game', currentCode);
@@ -162,7 +163,6 @@ function loadSavedHistory() {
       if (!room) return;
       const code = roomSnap.key;
       (room.history || []).forEach((g, i) => games.push({ ...g, code, number: i + 1, completed: true, date: g.finishedAt || 0 }));
-      if (room.active) games.push({ code, number: (room.history || []).length + 1, completed: false, date: room.createdAt || 0, players: room.players || [], rounds: room.rounds || [] });
     });
     games.sort((a, b) => b.date - a.date);
     target.innerHTML = games.length ? games.map(g => {
@@ -175,18 +175,13 @@ function loadSavedHistory() {
         ${g.completed ? `<p><strong>Winner:</strong> ${escapeText(winners || 'Not recorded')}</p>` : ''}
         <p>${ranked.map(p => `${escapeText(p.name)}: ${p.score} pts`).join(' · ')}</p>
         <details><summary>Round details</summary><div class="table-wrap">${tableHtml(players, g.rounds || [])}</div></details>
-        <button class="secondary open-game" type="button" data-code="${escapeText(g.code)}">Open game room</button></article>`;
-    }).join('') : 'No games created yet.';
+        </article>`;
+    }).join('') : 'No completed games yet.';
   }, err => {
     historyListener = null;
     target.textContent = `Could not load all games: ${err.message}. Check Firebase read rules.`;
   });
 }
-$('allHistory').addEventListener('click', async e => {
-  const button = e.target.closest('.open-game');
-  if (!button) return;
-  try { await joinGame(button.dataset.code); } catch (err) { notify(err.message, true); }
-});
 
 async function init() {
   buildNameInputs();
