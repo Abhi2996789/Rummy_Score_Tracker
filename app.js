@@ -64,7 +64,6 @@ function render() {
 function listenToGame(code, host) {
   if (unsubscribe) unsubscribe();
   currentCode = code; isHost = host; gameRef = db.ref(`games/${code}`);
-  rememberRoom(code);
   unsubscribe = gameRef.on('value', snapshot => {
     if (!snapshot.exists()) { notify('This game code was not found. Check the code and try again.', true); return; }
     currentGame = snapshot.val();
@@ -148,50 +147,46 @@ $('shareButton').addEventListener('click', async () => {
   } catch (err) { if (err.name !== 'AbortError') notify('Could not share automatically. Copy the game code and URL manually.', true); }
 });
 
-// Remember room codes on this browser; completed games remain in Firebase.
-function roomKey() { return `rummyRooms:${currentUser.uid}`; }
-function savedRooms() {
-  try { return JSON.parse(localStorage.getItem(roomKey()) || '[]'); }
-  catch (_) { return []; }
-}
-function rememberRoom(code) {
-  try {
-    const rooms = savedRooms();
-    if (!rooms.includes(code)) localStorage.setItem(roomKey(), JSON.stringify([code, ...rooms]));
-  } catch (_) { /* Browser storage may be unavailable. */ }
-}
-let historyLoad = 0;
-async function loadSavedHistory() {
+// Global game list, loaded from Firebase for every signed-in visitor.
+let historyRef = null, historyListener = null;
+function loadSavedHistory() {
   const target = $('allHistory');
-  if (!target || !currentUser) return;
-  const load = ++historyLoad;
-  const rooms = savedRooms();
-  target.textContent = rooms.length ? 'Loading history…' : 'No saved games yet.';
-  try {
-    const snapshots = await Promise.all(rooms.map(code => db.ref(`games/${code}`).once('value')));
-    if (load !== historyLoad) return;
+  if (!currentUser) return;
+  if (historyListener) return;
+  target.textContent = 'Loading all games…';
+  historyRef = db.ref('games');
+  historyListener = historyRef.on('value', snapshot => {
     const games = [];
-    snapshots.forEach((snap, i) => {
-      const room = snap.val();
+    snapshot.forEach(roomSnap => {
+      const room = roomSnap.val();
       if (!room) return;
-      (room.history || []).forEach((g, index) => games.push({ ...g, code: rooms[i], number: index + 1 }));
+      const code = roomSnap.key;
+      (room.history || []).forEach((g, i) => games.push({ ...g, code, number: i + 1, completed: true, date: g.finishedAt || 0 }));
+      if (room.active) games.push({ code, number: (room.history || []).length + 1, completed: false, date: room.createdAt || 0, players: room.players || [], rounds: room.rounds || [] });
     });
-    games.sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+    games.sort((a, b) => b.date - a.date);
     target.innerHTML = games.length ? games.map(g => {
-      const date = g.finishedAt ? new Date(g.finishedAt).toLocaleString() : 'Date unavailable';
+      const date = g.date ? new Date(g.date).toLocaleString() : 'Date unavailable';
       const players = g.players || [];
       const ranked = totals({players, rounds: g.rounds || []});
       const winners = (g.winners || []).join(', ');
       return `<article class="history-item"><h3>Game ${g.number} · ${escapeText(g.code)}</h3>
-        <p class="muted">${escapeText(date)}</p>
-        <p><strong>Winner:</strong> ${escapeText(winners || 'Not recorded')}</p>
+        <p class="muted">${g.completed ? 'Completed' : 'In progress'} · ${escapeText(date)}</p>
+        ${g.completed ? `<p><strong>Winner:</strong> ${escapeText(winners || 'Not recorded')}</p>` : ''}
         <p>${ranked.map(p => `${escapeText(p.name)}: ${p.score} pts`).join(' · ')}</p>
-        <details><summary>Round details</summary><div class="table-wrap">${tableHtml(players, g.rounds || [])}</div></details></article>`;
-    }).join('') : 'No completed games yet.';
-  } catch (err) {
-    if (load === historyLoad) target.textContent = `Could not load history: ${err.message}`;
-  }
+        <details><summary>Round details</summary><div class="table-wrap">${tableHtml(players, g.rounds || [])}</div></details>
+        <button class="secondary open-game" type="button" data-code="${escapeText(g.code)}">Open game room</button></article>`;
+    }).join('') : 'No games created yet.';
+  }, err => {
+    historyListener = null;
+    target.textContent = `Could not load all games: ${err.message}. Check Firebase read rules.`;
+  });
 }
+$('allHistory').addEventListener('click', async e => {
+  const button = e.target.closest('.open-game');
+  if (!button) return;
+  try { await joinGame(button.dataset.code); } catch (err) { notify(err.message, true); }
+});
 
 async function init() {
   buildNameInputs();
