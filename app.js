@@ -2,11 +2,11 @@
 
 // 1) Replace the placeholder values with your Firebase project's web app config.
 const firebaseConfig = {
-  apiKey: 'PASTE_API_KEY_HERE',
-  authDomain: 'PASTE_PROJECT_ID.firebaseapp.com',
-  databaseURL: 'https://PASTE_DATABASE_NAME.REGION.firebasedatabase.app',
-  projectId: 'PASTE_PROJECT_ID',
-  appId: 'PASTE_APP_ID'
+  apiKey: 'AIzaSyCHsmpXlnMkW0qY_EL5tEa__0olAMIkepU',
+  authDomain: 'rummy-score-tracker-ba3ec.firebaseapp.com',
+  databaseURL: 'https://rummy-score-tracker-ba3ec-default-rtdb.asia-southeast1.firebasedatabase.app/',
+  projectId: 'rummy-score-tracker-ba3ec',
+  appId: '1:1040506726432:web:092281450260fe71b9f445'
 };
 
 const $ = id => document.getElementById(id);
