@@ -1,7 +1,83 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rummy Score Tracker</title><link rel="stylesheet" href="style.css"></head>
-<body><main><header><h1>🃏 Rummy Score Tracker</h1><p>Track rounds, totals and past games.</p></header>
-<div id="notice" role="status" aria-live="polite"></div>
-<section id="setup" class="panel"><h2>Start a game</h2><form id="setupForm"><label for="count">Number of players</label><input id="count" type="number" min="2" max="20" value="4" required><div id="names"></div><button type="submit">Start game</button></form></section>
-<section id="game" class="panel" hidden><div class="heading"><h2>Current game</h2><span id="roundLabel"></span></div><h3>Leaderboard</h3><div id="board"></div><h3>Enter round scores</h3><form id="scoreForm"><div id="scores"></div><button type="submit">Save round</button></form><h3>Round history</h3><div id="rounds" class="scroll"></div><div class="actions"><button id="finish" type="button">Finish game</button><button id="discard" class="secondary" type="button">Discard game</button></div></section>
-<section class="panel"><h2>Previous games</h2><div id="history"></div></section><footer>Scores are saved in this browser on this device.</footer></main><script src="app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10211d">
+  <title>Rummy Score Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="playing-card">♠</div>
+      <p class="eyebrow">FRIENDS • ROUNDS • SCORES</p>
+      <h1>Rummy Scoreboard</h1>
+      <p class="subhead">One shared table. Live scores on everyone's phone.</p>
+    </header>
+
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+    <section id="configPanel" class="panel warning" hidden>
+      <h2>Firebase setup required</h2>
+      <p>Add your Firebase web app configuration in <code>app.js</code>, then reload this page. Follow the setup guide in <code>README.md</code>.</p>
+    </section>
+
+    <section id="homePanel" class="panel" hidden>
+      <div class="section-heading"><div><p class="eyebrow">START HERE</p><h2>Create a game</h2></div><span class="pill">Host</span></div>
+      <form id="createForm">
+        <label for="playerCount">Number of players</label>
+        <input id="playerCount" type="number" min="2" max="12" value="4" required>
+        <div id="playerNames" class="name-grid"></div>
+        <button class="primary full" type="submit">Create shared game</button>
+      </form>
+      <div class="or"><span>OR JOIN A GAME</span></div>
+      <form id="joinForm" class="join-form">
+        <label for="joinCode">Game code</label>
+        <div class="join-row"><input id="joinCode" type="text" maxlength="8" placeholder="e.g. 8K4P2M7Q" autocomplete="off" required><button class="primary" type="submit">Join</button></div>
+      </form>
+    </section>
+
+    <section id="gamePanel" class="panel" hidden>
+      <div class="game-top">
+        <div><p class="eyebrow">SHARED GAME</p><h2 id="gameTitle">Rummy game</h2><p id="gameStatus" class="muted"></p></div>
+        <span id="rolePill" class="pill">Viewer</span>
+      </div>
+      <div class="code-card">
+        <div><span class="muted tiny">SHARE THIS GAME CODE</span><strong id="displayCode" class="game-code"></strong></div>
+        <button id="shareButton" class="secondary" type="button">Share</button>
+      </div>
+      <p id="shareHint" class="muted tiny">Friends can open the link or enter this code to follow the scores live.</p>
+
+      <div class="section-heading"><h3>Live leaderboard</h3><span id="roundCount" class="muted tiny"></span></div>
+      <div id="leaderboard" class="leaderboard"></div>
+
+      <div id="hostScoring" hidden>
+        <div class="section-heading"><h3>Enter round scores</h3><span class="muted tiny">Host only</span></div>
+        <form id="scoreForm">
+          <div id="scoreInputs" class="score-grid"></div>
+          <button class="primary full" type="submit">Save round scores</button>
+        </form>
+        <div class="button-row">
+          <button id="finishButton" class="secondary" type="button">Finish this game</button>
+          <button id="leaveButton" class="quiet" type="button">Close scoreboard</button>
+        </div>
+      </div>
+      <div id="viewerMessage" class="viewer-message" hidden>You're viewing this game live. The host enters and updates the scores.</div>
+
+      <div class="section-heading history-heading"><h3>Current game rounds</h3></div>
+      <div id="roundHistory" class="table-wrap"></div>
+      <div class="section-heading history-heading"><h3>Completed games</h3></div>
+      <div id="completedHistory" class="history-list"></div>
+      <button id="newGameButton" class="primary full" type="button" hidden>Start another game with these players</button>
+    </section>
+
+    <footer>Lowest total score wins · Live updates powered by Firebase</footer>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

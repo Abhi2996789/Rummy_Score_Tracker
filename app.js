@@ -1,21 +1,166 @@
 'use strict';
-const $=id=>document.getElementById(id), KEY='rummy-tracker-v1';
-let state={active:null,history:[]};
-try{const saved=JSON.parse(localStorage.getItem(KEY));if(saved && Array.isArray(saved.history))state=saved;}catch(e){$('notice').textContent='Saved data could not be loaded.';}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){$('notice').textContent='Browser storage is unavailable. Scores may not persist.';}}
-function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
-function notify(t){$('notice').textContent=t;}
-function buildNames(){const count=Number($('count').value);const old=[...$('names').querySelectorAll('input')].map(x=>x.value);$('names').replaceChildren();if(!Number.isInteger(count)||count<2||count>20)return;for(let i=0;i<count;i++){const l=el('label',`Player ${i+1} name`), input=el('input');input.id=`name${i}`;l.htmlFor=input.id;input.required=true;input.maxLength=40;input.value=old[i]||'';input.placeholder=`Player ${i+1}`;$('names').append(l,input);}}
-function totals(g){return g.players.map((name,i)=>({name,i,score:g.rounds.reduce((s,r)=>s+r[i],0)})).sort((a,b)=>a.score-b.score||a.i-b.i);}
-function board(g){const d=el('div'), t=totals(g);t.forEach((p,i)=>{const line=el('div');line.className='scoreline'+(p.score===t[0].score?' leader':'');line.append(el('span',`${p.score===t[0].score?'🏆 ':''}${p.name}`),el('strong',`${p.score} pts`));d.append(line);});return d;}
-function table(g,editable){const t=el('table'), head=el('tr');head.append(el('th','Round'));g.players.forEach(n=>head.append(el('th',n)));if(editable)head.append(el('th','Action'));const thead=el('thead');thead.append(head);t.append(thead);const body=el('tbody');g.rounds.forEach((r,i)=>{const tr=el('tr');tr.append(el('td',String(i+1)));r.forEach(v=>tr.append(el('td',String(v))));if(editable){const td=el('td'), b=el('button','Edit');b.type='button';b.className='secondary small';b.onclick=()=>editRound(i);td.append(b);tr.append(td);}body.append(tr);});t.append(body);return t;}
-let editing=null;
-function scoreInputs(){const g=state.active;$('scores').replaceChildren();g.players.forEach((n,i)=>{const l=el('label',n), inp=el('input');inp.type='number';inp.min='0';inp.max='1000000';inp.step='1';inp.required=true;inp.id=`score${i}`;inp.value=editing===null?'0':String(g.rounds[editing][i]);l.htmlFor=inp.id;$('scores').append(l,inp);});$('scoreForm').querySelector('button').textContent=editing===null?'Save round':'Update round';let cancel=$('cancelEdit');if(cancel)cancel.remove();if(editing!==null){cancel=el('button','Cancel edit');cancel.id='cancelEdit';cancel.type='button';cancel.className='secondary';cancel.onclick=()=>{editing=null;scoreInputs();};$('scoreForm').append(cancel);}}
-function editRound(i){editing=i;scoreInputs();$('scoreForm').scrollIntoView({behavior:'smooth'});}
-function render(){const g=state.active;$('setup').hidden=!!g;$('game').hidden=!g;if(g){$('roundLabel').textContent=`${g.rounds.length} round(s) saved`;$('board').replaceChildren(board(g));$('rounds').replaceChildren(g.rounds.length?table(g,true):el('p','No rounds yet.'));scoreInputs();$('finish').disabled=!g.rounds.length;}$('history').replaceChildren();if(!state.history.length)$('history').append(el('p','No completed games yet.'));state.history.forEach((h,i)=>{const d=el('details'),sum=el('summary',`Game ${state.history.length-i} · ${new Date(h.finished).toLocaleString()} · ${h.players.length} players`);d.append(sum,el('p',`Winner${h.winners.length>1?'s':''}: ${h.winners.join(', ')}`),board(h));const wrap=el('div');wrap.className='scroll';wrap.append(table(h,false));d.append(wrap);$('history').append(d);});}
-$('count').addEventListener('input',buildNames);
-$('setupForm').onsubmit=e=>{e.preventDefault();const players=[...$('names').querySelectorAll('input')].map(x=>x.value.trim());if(players.length<2||players.some(x=>!x)){notify('Enter a name for every player.');return;}if(new Set(players.map(x=>x.toLowerCase())).size!==players.length){notify('Use a different name for each player.');return;}state.active={players,rounds:[]};editing=null;save();render();notify('Game started.');};
-$('scoreForm').onsubmit=e=>{e.preventDefault();const r=state.active.players.map((_,i)=>Number($(`score${i}`).value));if(r.some(v=>!Number.isSafeInteger(v)||v<0||v>1000000))return;if(editing===null)state.active.rounds.push(r);else state.active.rounds[editing]=r;editing=null;save();render();notify('Scores saved.');};
-$('finish').onclick=()=>{const g=state.active;if(!g||!g.rounds.length)return;if(!confirm('Finish this game and save it to history? Lowest total wins.'))return;const t=totals(g);state.history.unshift({...g,finished:new Date().toISOString(),winners:t.filter(p=>p.score===t[0].score).map(p=>p.name)});state.active=null;editing=null;save();render();notify('Game saved to history.');};
-$('discard').onclick=()=>{if(!confirm('Discard the current game? This cannot be undone.'))return;state.active=null;editing=null;save();render();notify('Game discarded.');};
-buildNames();render();
+
+// 1) Replace the placeholder values with your Firebase project's web app config.
+const firebaseConfig = {
+  apiKey: 'PASTE_API_KEY_HERE',
+  authDomain: 'PASTE_PROJECT_ID.firebaseapp.com',
+  databaseURL: 'https://PASTE_DATABASE_NAME.REGION.firebasedatabase.app',
+  projectId: 'PASTE_PROJECT_ID',
+  appId: 'PASTE_APP_ID'
+};
+
+const $ = id => document.getElementById(id);
+const hasConfig = Object.values(firebaseConfig).every(v => v && !v.includes('PASTE_'));
+let auth, db, currentUser, currentCode, currentGame, isHost = false, gameRef, unsubscribe = null;
+
+function notify(message, error = false) {
+  $('notice').textContent = message;
+  $('notice').classList.toggle('error', error);
+}
+function safeCode(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
+function makeCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => chars[b % chars.length]).join('');
+}
+function escapeText(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function totals(game) {
+  const sums = game.players.map((name, i) => ({name, i, score: (game.rounds || []).reduce((sum, row) => sum + Number(row[i] || 0), 0)}));
+  return sums.sort((a,b) => a.score - b.score || a.i - b.i);
+}
+function tableHtml(players, rounds) {
+  if (!rounds || !rounds.length) return '<p class="muted">No rounds recorded yet.</p>';
+  let html = '<table><thead><tr><th>Round</th>' + players.map(p => `<th>${escapeText(p)}</th>`).join('') + '</tr></thead><tbody>';
+  rounds.forEach((row, i) => { html += `<tr><td>${i + 1}</td>${row.map(v => `<td>${Number(v)}</td>`).join('')}</tr>`; });
+  return html + '</tbody></table>';
+}
+function render() {
+  if (!currentGame) return;
+  $('homePanel').hidden = true;
+  $('gamePanel').hidden = false;
+  $('gameTitle').textContent = currentGame.name || 'Rummy game';
+  $('displayCode').textContent = currentCode;
+  $('rolePill').textContent = isHost ? 'Host · can edit' : 'Viewer · live';
+  $('gameStatus').textContent = currentGame.active ? 'Game in progress' : 'No active game · completed history below';
+  const players = currentGame.players || [];
+  const rounds = currentGame.rounds || [];
+  $('roundCount').textContent = `${rounds.length} round${rounds.length === 1 ? '' : 's'}`;
+  const ranked = totals({players, rounds});
+  $('leaderboard').innerHTML = ranked.map((p, i) => `<div class="scoreline ${i === 0 ? 'leader' : ''}"><span class="rank-name">${i === 0 ? '🏆 ' : `${i + 1}. `}${escapeText(p.name)}</span><strong class="rank-points">${p.score} pts</strong></div>`).join('');
+  $('roundHistory').innerHTML = tableHtml(players, rounds);
+  $('hostScoring').hidden = !isHost || !currentGame.active;
+  $('viewerMessage').hidden = isHost || !currentGame.active;
+  $('newGameButton').hidden = !isHost || !!currentGame.active;
+  $('scoreInputs').innerHTML = players.map((p, i) => `<div><label for="score${i}">${escapeText(p)}</label><input id="score${i}" type="number" min="0" max="1000000" step="1" value="0" required inputmode="numeric"></div>`).join('');
+  const history = currentGame.history || [];
+  $('completedHistory').innerHTML = history.length ? history.slice().reverse().map((g, i) => {
+    const date = g.finishedAt ? new Date(g.finishedAt).toLocaleString() : 'Date unavailable';
+    const winners = (g.winners || []).map(escapeText).join(', ');
+    return `<details class="history-item"><summary>Game ${history.length - i} · ${date}</summary><p>Winner${(g.winners || []).length === 1 ? '' : 's'}: ${winners || 'Not recorded'}</p><div class="table-wrap">${tableHtml(g.players || players, g.rounds || [])}</div></details>`;
+  }).join('') : '';
+  $('shareHint').textContent = isHost ? 'Share the link or code. Friends can watch scores update live.' : 'You are connected. Scores will refresh automatically when the host saves a round.';
+}
+function listenToGame(code, host) {
+  if (unsubscribe) unsubscribe();
+  currentCode = code; isHost = host; gameRef = db.ref(`games/${code}`);
+  unsubscribe = gameRef.on('value', snapshot => {
+    if (!snapshot.exists()) { notify('This game code was not found. Check the code and try again.', true); return; }
+    currentGame = snapshot.val();
+    render();
+    notify('Connected · live scores are on.');
+  }, error => notify(`Could not read this game: ${error.message}`, true));
+  const url = new URL(location.href); url.searchParams.set('game', code); history.replaceState({}, '', url);
+}
+async function createGame(players) {
+  const code = makeCode();
+  const game = {name: 'Rummy game', hostUid: currentUser.uid, players, rounds: [], history: [], active: true, createdAt: Date.now()};
+  await db.ref(`games/${code}`).set(game);
+  listenToGame(code, true);
+  notify(`Game created. Share code ${code} with your friends.`);
+}
+async function joinGame(code) {
+  code = safeCode(code);
+  if (code.length !== 8) throw new Error('Enter the complete 8-character game code.');
+  const snap = await db.ref(`games/${code}`).once('value');
+  if (!snap.exists()) throw new Error('Game not found. Check the code with the host.');
+  listenToGame(code, snap.val().hostUid === currentUser.uid);
+}
+
+function buildNameInputs() {
+  const count = Math.max(2, Math.min(12, Number($('playerCount').value) || 4));
+  const old = [...$('playerNames').querySelectorAll('input')].map(x => x.value);
+  $('playerNames').innerHTML = Array.from({length: count}, (_, i) => `<div><label for="player${i}">Player ${i + 1}</label><input id="player${i}" maxlength="32" placeholder="Player ${i + 1}" value="${escapeText(old[i] || '')}" required></div>`).join('');
+}
+
+$('playerCount').addEventListener('input', buildNameInputs);
+$('createForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const players = [...$('playerNames').querySelectorAll('input')].map(x => x.value.trim());
+  if (players.some(x => !x)) return notify('Enter a name for every player.', true);
+  if (new Set(players.map(x => x.toLowerCase())).size !== players.length) return notify('Player names must be unique.', true);
+  try { notify('Creating game…'); await createGame(players); } catch (err) { notify(err.message, true); }
+});
+$('joinForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { notify('Joining game…'); await joinGame($('joinCode').value); } catch (err) { notify(err.message, true); }
+});
+$('scoreForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!isHost || !currentGame?.active) return;
+  const scores = currentGame.players.map((_, i) => Number($(`score${i}`).value));
+  if (scores.some(v => !Number.isSafeInteger(v) || v < 0 || v > 1000000)) return notify('Enter valid non-negative whole-number scores.', true);
+  try {
+    await gameRef.child('rounds').transaction(rounds => { rounds = rounds || []; rounds.push(scores); return rounds; });
+    notify('Round saved. Everyone in the game can see the updated totals.');
+  } catch (err) { notify(err.message, true); }
+});
+$('finishButton').addEventListener('click', async () => {
+  if (!isHost || !currentGame?.active || !(currentGame.rounds || []).length) return notify('Enter at least one round before finishing.', true);
+  if (!confirm('Finish this game and move it to completed history?')) return;
+  const ranked = totals(currentGame); const winners = ranked.filter(p => p.score === ranked[0].score).map(p => p.name);
+  const archived = {players: currentGame.players, rounds: currentGame.rounds, winners, finishedAt: Date.now()};
+  try {
+    await gameRef.transaction(g => { if (!g || g.hostUid !== currentUser.uid || !g.active) return; g.history = g.history || []; g.history.push(archived); g.rounds = []; g.active = false; return g; });
+    notify(`Game completed. Winner: ${winners.join(', ')}.`);
+  } catch (err) { notify(err.message, true); }
+});
+$('newGameButton').addEventListener('click', async () => {
+  if (!isHost || !currentGame) return;
+  try {
+    await gameRef.update({rounds: [], active: true, createdAt: Date.now()});
+    notify('A new game has started in this room.');
+  } catch (err) { notify(err.message, true); }
+});
+$('leaveButton').addEventListener('click', () => {
+  if (unsubscribe) { gameRef.off('value', unsubscribe); unsubscribe = null; }
+  currentGame = null; currentCode = null; isHost = false;
+  const url = new URL(location.href); url.searchParams.delete('game'); history.replaceState({}, '', url);
+  $('gamePanel').hidden = true; $('homePanel').hidden = false; notify('Scoreboard closed.');
+});
+$('shareButton').addEventListener('click', async () => {
+  const url = new URL(location.href); url.searchParams.set('game', currentCode);
+  const shareData = {title: 'Join my Rummy game', text: `Follow the live Rummy scores. Game code: ${currentCode}`, url: url.toString()};
+  try {
+    if (navigator.share) await navigator.share(shareData);
+    else { await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`); notify('Game link and code copied.'); }
+  } catch (err) { if (err.name !== 'AbortError') notify('Could not share automatically. Copy the game code and URL manually.', true); }
+});
+
+async function init() {
+  buildNameInputs();
+  if (!hasConfig) { $('configPanel').hidden = false; $('homePanel').hidden = true; notify('Firebase configuration is not filled in yet.', true); return; }
+  try {
+    firebase.initializeApp(firebaseConfig);
+    auth = firebase.auth(); db = firebase.database();
+    await auth.signInAnonymously();
+    currentUser = auth.currentUser;
+    $('homePanel').hidden = false;
+    const code = safeCode(new URLSearchParams(location.search).get('game'));
+    if (code) { $('joinCode').value = code; await joinGame(code); }
+  } catch (err) {
+    $('homePanel').hidden = false;
+    notify(`Firebase connection failed: ${err.message}. Check your config, Anonymous sign-in and database rules.`, true);
+  }
+}
+init();
